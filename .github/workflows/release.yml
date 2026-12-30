@@ -45,37 +45,44 @@ jobs:
       - name: Write Firebase service account
         env:
           FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+          FIREBASE_SERVICE_ACCOUNT_JSON_B64: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON_B64 }}
         run: |
+          umask 077
           firebase_credentials_file="${RUNNER_TEMP}/firebase_service_account.json"
-          printf '%s' "$FIREBASE_SERVICE_ACCOUNT_JSON" > "$firebase_credentials_file"
-
-          if [ ! -s "$firebase_credentials_file" ]; then
-            echo "::error::Service account JSON is empty. Check FIREBASE_SERVICE_ACCOUNT_JSON secret."
-            exit 1
+          rm -f "$firebase_credentials_file"
+          if [ -n "$FIREBASE_SERVICE_ACCOUNT_JSON" ]; then
+            printf '%s' "$FIREBASE_SERVICE_ACCOUNT_JSON" > "$firebase_credentials_file"
+          elif [ -n "$FIREBASE_SERVICE_ACCOUNT_JSON_B64" ]; then
+            if ! printf '%s' "$FIREBASE_SERVICE_ACCOUNT_JSON_B64" | base64 --decode > "$firebase_credentials_file"; then
+              rm -f "$firebase_credentials_file"
+              echo "::warning::FIREBASE_SERVICE_ACCOUNT_JSON_B64 could not be base64-decoded. Falling back to FIREBASE_CLI_TOKEN if available."
+            fi
           fi
 
-          if ! jq empty "$firebase_credentials_file" > /dev/null 2>&1; then
-            echo "::error::Service account JSON is not valid JSON. Check FIREBASE_SERVICE_ACCOUNT_JSON secret."
-            exit 1
+          if [ -f "$firebase_credentials_file" ]; then
+            if [ ! -s "$firebase_credentials_file" ]; then
+              rm -f "$firebase_credentials_file"
+              echo "::warning::Firebase service account secret is empty. Falling back to FIREBASE_CLI_TOKEN if available."
+            elif ! jq -se 'length == 1 and (.[0] | type == "object" and .type == "service_account" and ([.client_email, .private_key] | all(type == "string" and length > 0)))' "$firebase_credentials_file" > /dev/null 2>&1; then
+              rm -f "$firebase_credentials_file"
+              echo "::warning::Firebase service account secret is not a valid service account JSON object. Falling back to FIREBASE_CLI_TOKEN if available."
+            else
+              echo "FIREBASE_SERVICE_CREDENTIALS_FILE=$firebase_credentials_file" >> "$GITHUB_ENV"
+            fi
           fi
 
-          echo "FIREBASE_SERVICE_CREDENTIALS_FILE=$firebase_credentials_file" >> "$GITHUB_ENV"
-          echo "✅ Service account credentials written successfully."
-
-      - name: Install Ruby and Bundler
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ruby-full
-          gem install bundler --user-install
-          echo 'export PATH="$HOME/.local/share/gem/ruby/3.2.0/bin:$PATH"' >> $GITHUB_ENV
-          export PATH="$HOME/.local/share/gem/ruby/3.2.0/bin:$PATH"
+      - name: Setup Ruby and Bundler
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.2"
+          bundler-cache: true
+          working-directory: android
 
       - name: Build and distribute using Fastlane
+        env:
+          FIREBASE_CLI_TOKEN: ${{ secrets.FIREBASE_CLI_TOKEN }}
         run: |
-          export PATH="$HOME/.local/share/gem/ruby/3.2.0/bin:$PATH"
           cd android
-          bundle config set --local path vendor/bundle
-          bundle install
           bundle exec fastlane firebase
 
       - name: Upload APK to GitHub Release

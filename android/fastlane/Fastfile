@@ -3,8 +3,6 @@ default_platform(:android)
 platform :android do
   desc "Build and distribute release APK to Firebase App Distribution"
   lane :firebase do
-    sh "flutter build apk --release"
-
     firebase_distribution_options = {
       app: ENV["FASTLANE_FIREBASE_APP_ID"],
       apk_path: "../build/app/outputs/flutter-apk/app-release.apk",
@@ -12,12 +10,15 @@ platform :android do
       release_notes: "Automated build from GitHub Actions 🚀"
     }
 
-    unless ENV["FIREBASE_SERVICE_CREDENTIALS_FILE"].to_s.empty?
+    if !ENV["FIREBASE_SERVICE_CREDENTIALS_FILE"].to_s.empty?
       firebase_distribution_options[:service_credentials_file] = ENV["FIREBASE_SERVICE_CREDENTIALS_FILE"]
-    else
+    elsif !ENV["FIREBASE_CLI_TOKEN"].to_s.empty?
       firebase_distribution_options[:firebase_cli_token] = ENV["FIREBASE_CLI_TOKEN"]
+    else
+      UI.user_error!("Missing Firebase credentials. Set FIREBASE_SERVICE_CREDENTIALS_FILE (recommended) or FIREBASE_CLI_TOKEN.")
     end
 
+    sh "flutter build apk --release"
     firebase_app_distribution(**firebase_distribution_options)
   end
 end

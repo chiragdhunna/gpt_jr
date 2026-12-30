@@ -1,0 +1,39 @@
+name: Fastlane PR validation
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/release.yml"
+      - ".github/workflows/fastlane-validation.yml"
+      - "android/Gemfile"
+      - "android/Gemfile.lock"
+      - "android/fastlane/**"
+
+permissions:
+  contents: read
+
+jobs:
+  fastlane:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      FASTLANE_SKIP_UPDATE_CHECK: "true"
+      FASTLANE_OPT_OUT_USAGE: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.2"
+          bundler-cache: true
+          working-directory: android
+      - name: Verify bundled dependencies
+        working-directory: android
+        run: bundle check
+      - name: Check Fastlane configuration syntax
+        working-directory: android
+        run: |
+          ruby -c fastlane/Fastfile
+          ruby -c fastlane/Pluginfile
+      - name: Verify Fastlane starts
+        working-directory: android
+        run: bundle exec fastlane --version
